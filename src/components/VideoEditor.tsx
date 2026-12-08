@@ -76,10 +76,39 @@ export function VideoEditor({
     if (videoRef.current) videoRef.current.playbackRate = speed;
   }, [speed, source]);
 
+  // While a seek is in flight, the newest requested time waits here and is applied
+  // from onSeeked. Scrubbing then shows frames as fast as the decoder can produce
+  // them instead of queueing a seek per pointer event.
+  const pendingSeek = useRef<number | null>(null);
+  const resumeAfterScrub = useRef(false);
+
   function seek(t: number) {
     const v = videoRef.current;
     if (!v) return;
-    v.currentTime = clamp(t, 0, duration || v.duration || 0);
+    const target = clamp(t, 0, duration || v.duration || 0);
+    // Move the playhead right away rather than waiting for timeupdate.
+    setCurrent(target);
+    if (v.seeking) {
+      pendingSeek.current = target;
+    } else {
+      pendingSeek.current = null;
+      v.currentTime = target;
+    }
+  }
+
+  // Pause during a playhead drag so playback (and the loop-to-start logic) doesn't
+  // fight the pointer; resume on release if it was playing.
+  function scrubStart() {
+    const v = videoRef.current;
+    if (!v) return;
+    resumeAfterScrub.current = !v.paused;
+    v.pause();
+  }
+
+  function scrubEnd() {
+    const v = videoRef.current;
+    if (v && resumeAfterScrub.current) void v.play();
+    resumeAfterScrub.current = false;
   }
 
   function stepFrame(dir: number) {
@@ -92,6 +121,7 @@ export function VideoEditor({
   function playSelection() {
     const v = videoRef.current;
     if (!v) return;
+    pendingSeek.current = null;
     if (current < start || current >= end) v.currentTime = start;
     void v.play();
   }
@@ -164,9 +194,16 @@ export function VideoEditor({
           }}
           onPlay={() => setPlaying(true)}
           onPause={() => setPlaying(false)}
+          onSeeked={(e) => {
+            const next = pendingSeek.current;
+            if (next === null) return;
+            pendingSeek.current = null;
+            e.currentTarget.currentTime = next;
+          }}
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
-            setCurrent(v.currentTime);
+            // A newer scrub target is queued; don't snap the playhead back.
+            if (pendingSeek.current === null) setCurrent(v.currentTime);
             // Loop only during playback — a paused seek (⏭️, frame step, scrub to
             // the end) also fires timeupdate and must not bounce back to start.
             if (loopSel && !v.paused && v.currentTime >= end) {
@@ -191,6 +228,8 @@ export function VideoEditor({
         onChangeStart={onChangeStart}
         onChangeEnd={onChangeEnd}
         onScrub={seek}
+        onScrubStart={scrubStart}
+        onScrubEnd={scrubEnd}
       />
 
       <div className="controls">
