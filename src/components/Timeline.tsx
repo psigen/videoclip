@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { clamp } from '../lib/time';
 
 type Drag = 'start' | 'end' | 'playhead' | null;
@@ -11,6 +12,9 @@ interface Props {
   onChangeStart: (t: number) => void;
   onChangeEnd: (t: number) => void;
   onScrub: (t: number) => void;
+  /** Fired when a playhead drag begins / ends, so the owner can pause playback. */
+  onScrubStart?: () => void;
+  onScrubEnd?: () => void;
 }
 
 export function Timeline({
@@ -21,6 +25,8 @@ export function Timeline({
   onChangeStart,
   onChangeEnd,
   onScrub,
+  onScrubStart,
+  onScrubEnd,
 }: Props) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag>(null);
@@ -50,49 +56,81 @@ export function Timeline({
         onScrub(t);
       }
     };
-    const up = () => setDrag(null);
+    const up = () => {
+      if (drag === 'playhead') onScrubEnd?.();
+      setDrag(null);
+    };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
     };
-  }, [drag, end, start, timeAtClientX, onChangeStart, onChangeEnd, onScrub]);
+  }, [drag, end, start, timeAtClientX, onChangeStart, onChangeEnd, onScrub, onScrubEnd]);
+
+  // Knobs are the only drag targets for start/end; stopping propagation keeps the
+  // track's own handler (which moves the playhead) from also firing.
+  const grab = (which: 'start' | 'end') => (e: ReactPointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDrag(which);
+  };
 
   return (
     <div className="timeline">
       <div
-        className="track"
+        className={`track${drag === 'playhead' ? ' scrubbing' : ''}`}
         ref={trackRef}
         onPointerDown={(e) => {
-          // Click on empty track moves the playhead.
-          if ((e.target as HTMLElement).classList.contains('handle')) return;
+          // Press anywhere on the track (or the playhead knob, which bubbles here)
+          // jumps the playhead there and keeps dragging it.
+          if (e.button !== 0) return;
+          e.preventDefault();
+          onScrubStart?.();
           onScrub(timeAtClientX(e.clientX));
+          setDrag('playhead');
         }}
       >
         <div
           className="selection"
           style={{ left: `${pct(start)}%`, right: `${100 - pct(end)}%` }}
         />
-        <div className="playhead" style={{ left: `${pct(current)}%` }} />
-        <div
-          className="handle start"
-          style={{ left: `${pct(start)}%` }}
-          onPointerDown={() => setDrag('start')}
-          role="slider"
-          aria-label="Clip start"
-          aria-valuenow={start}
-          tabIndex={0}
-        />
-        <div
-          className="handle end"
-          style={{ left: `${pct(end)}%` }}
-          onPointerDown={() => setDrag('end')}
-          role="slider"
-          aria-label="Clip end"
-          aria-valuenow={end}
-          tabIndex={0}
-        />
+        <div className="marker start" style={{ left: `${pct(start)}%` }}>
+          <div
+            className="knob"
+            onPointerDown={grab('start')}
+            role="slider"
+            aria-label="Clip start"
+            aria-valuemin={0}
+            aria-valuemax={duration}
+            aria-valuenow={start}
+            tabIndex={0}
+          />
+        </div>
+        <div className="marker end" style={{ left: `${pct(end)}%` }}>
+          <div
+            className="knob"
+            onPointerDown={grab('end')}
+            role="slider"
+            aria-label="Clip end"
+            aria-valuemin={0}
+            aria-valuemax={duration}
+            aria-valuenow={end}
+            tabIndex={0}
+          />
+        </div>
+        <div className="marker playhead" style={{ left: `${pct(current)}%` }}>
+          <div
+            className="knob"
+            role="slider"
+            aria-label="Playhead"
+            aria-valuemin={0}
+            aria-valuemax={duration}
+            aria-valuenow={current}
+          />
+        </div>
       </div>
     </div>
   );

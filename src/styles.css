@@ -269,7 +269,9 @@ button.link {
 .h-e { left: 100%; top: 50%; cursor: ew-resize; }
 
 .timeline {
-  margin: 14px 0 6px;
+  /* Padding leaves room for the knobs above/below the track and at its ends. */
+  margin: 6px 0 0;
+  padding: 20px 9px;
 }
 
 .track {
@@ -279,6 +281,14 @@ button.link {
   border: 1px solid var(--border);
   border-radius: 8px;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+
+.track.scrubbing,
+.track.scrubbing .knob {
+  cursor: grabbing;
 }
 
 .selection {
@@ -286,29 +296,61 @@ button.link {
   top: 0;
   bottom: 0;
   background: rgba(91, 140, 255, 0.25);
-  border-left: 2px solid var(--accent);
-  border-right: 2px solid var(--accent);
 }
 
-.playhead {
+/* A marker is a 2px vertical line through the track; only its knob is grabbable,
+   so presses on the track itself always go to the playhead. */
+.marker {
   position: absolute;
-  top: -3px;
-  bottom: -3px;
+  top: 0;
+  bottom: 0;
   width: 2px;
-  background: var(--good);
+  margin-left: -1px;
+  background: var(--accent);
   pointer-events: none;
 }
 
-.handle {
+.marker.start,
+.marker.end {
+  bottom: -5px;
+}
+
+.marker.playhead {
+  top: -5px;
+  background: var(--good);
+  z-index: 1;
+}
+
+.knob {
   position: absolute;
-  top: 50%;
+  left: 50%;
   width: 14px;
-  height: 28px;
+  height: 14px;
   margin-left: -7px;
-  transform: translateY(-50%);
+  border-radius: 50%;
   background: var(--accent);
-  border-radius: 4px;
+  pointer-events: auto;
+  touch-action: none;
   cursor: ew-resize;
+}
+
+/* Invisible enlarged hit area for touch. */
+.knob::before {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+}
+
+.marker.start .knob,
+.marker.end .knob {
+  top: 100%;
+}
+
+.marker.playhead .knob {
+  bottom: 100%;
+  background: var(--good);
+  cursor: grab;
 }
 
 .controls {
